@@ -25,6 +25,10 @@ public class QuestScreen extends GuiScreen {
     static void show(NBTTagCompound tag) {
         Minecraft mc = Minecraft.getMinecraft();
         mc.addScheduledTask(() -> {
+            if (tag.hasKey("righteous")) {
+                mc.displayGuiScreen(new RighteousScreen(tag));
+                return;
+            }
             QuestScreen next = new QuestScreen(tag);
             if (mc.currentScreen instanceof QuestScreen) next.selected = ((QuestScreen) mc.currentScreen).selected;
             mc.displayGuiScreen(next);

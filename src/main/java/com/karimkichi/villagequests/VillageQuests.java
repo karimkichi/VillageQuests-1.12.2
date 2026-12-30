@@ -25,7 +25,7 @@ import net.minecraftforge.fml.common.event.FMLInitializationEvent;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import net.minecraftforge.items.ItemHandlerHelper;
 
-@Mod(modid = "villagequests", name = "Village Quests", version = "2.0.0",
+@Mod(modid = "villagequests", name = "Village Quests", version = "3.0.0",
         acceptedMinecraftVersions = "[1.12.2]")
 public class VillageQuests {
 
@@ -35,6 +35,10 @@ public class VillageQuests {
     @Mod.EventHandler
     public void init(FMLInitializationEvent event) {
         Net.init();
+        net.minecraftforge.fml.common.registry.EntityRegistry.registerModEntity(
+                new net.minecraft.util.ResourceLocation("villagequests", "righteous"), EntityRighteous.class,
+                "villagequests.righteous", 0, this, 64, 3, true);
+        MinecraftForge.EVENT_BUS.register(new Religion());
         MinecraftForge.EVENT_BUS.register(this);
     }
 
@@ -64,7 +68,18 @@ public class VillageQuests {
         if (Quest.ALL.stream().noneMatch(q -> q.profession.equals(profession))) return;
         event.setCanceled(true);
         event.setCancellationResult(EnumActionResult.SUCCESS);
-        if (player instanceof EntityPlayerMP) open((EntityPlayerMP) player, villager);
+        if (!(player instanceof EntityPlayerMP)) return;
+        if (!data(player).getBoolean("sworn")) {
+            Religion.say(player, "Житель: я не доверяю чужакам. Ступай в часовню к Праведнику и дай клятву верности.");
+            net.minecraft.nbt.NBTTagCompound c = Religion.Chapels.get(player.world)
+                    .near(new net.minecraft.util.math.BlockPos(player), 128);
+            if (c != null) {
+                net.minecraft.util.math.BlockPos at = net.minecraft.util.math.BlockPos.fromLong(c.getLong("pos"));
+                Religion.say(player, "Часовня: X " + at.getX() + ", Z " + at.getZ());
+            }
+            return;
+        }
+        open((EntityPlayerMP) player, villager);
     }
 
     private static String profession(EntityVillager villager) {
@@ -84,6 +99,15 @@ public class VillageQuests {
 
     static void act(EntityPlayerMP player, int villagerId, int index) {
         Entity entity = player.world.getEntityByID(villagerId);
+        if (index == -2) {
+            if (entity instanceof EntityRighteous && player.getDistanceSq(entity) <= 64) {
+                data(player).setBoolean("sworn", true);
+                Religion.say(player, "§6Клятва принята. Теперь жители дадут тебе поручения.");
+                sound(player, SoundEvents.ENTITY_PLAYER_LEVELUP);
+            }
+            return;
+        }
+        if (!data(player).getBoolean("sworn")) return;
         if (!(entity instanceof EntityVillager) || entity.isDead || player.getDistanceSq(entity) > 64) return;
         EntityVillager villager = (EntityVillager) entity;
         if (index == -1) {
