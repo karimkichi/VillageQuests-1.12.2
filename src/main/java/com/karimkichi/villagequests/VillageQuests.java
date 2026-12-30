@@ -1,106 +1,172 @@
 package com.karimkichi.villagequests;
 
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.monster.AbstractSkeleton;
+import net.minecraft.entity.monster.EntityCreeper;
+import net.minecraft.entity.monster.EntityEnderman;
+import net.minecraft.entity.monster.EntitySpider;
+import net.minecraft.entity.monster.EntityWitch;
+import net.minecraft.entity.monster.EntityZombie;
 import net.minecraft.entity.passive.EntityVillager;
 import net.minecraft.entity.player.EntityPlayer;
-import net.minecraft.init.Blocks;
-import net.minecraft.init.Items;
-import net.minecraft.item.Item;
+import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.init.SoundEvents;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.EnumActionResult;
 import net.minecraft.util.EnumHand;
+import net.minecraft.util.SoundCategory;
 import net.minecraft.util.text.TextComponentString;
 import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.event.entity.living.LivingDeathEvent;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.common.event.FMLInitializationEvent;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import net.minecraftforge.items.ItemHandlerHelper;
 
-@Mod(modid = "villagequests", name = "Village Quests", version = "1.0.0",
-        acceptedMinecraftVersions = "[1.12.2]", acceptableRemoteVersions = "*")
+@Mod(modid = "villagequests", name = "Village Quests", version = "2.0.0",
+        acceptedMinecraftVersions = "[1.12.2]")
 public class VillageQuests {
 
-    private static final String[] RANKS = {"Новичок", "Помощник", "Мастер", "Легенда"};
-    private static final int[] NEED = {16, 64, 256, 1000};
+    static final int[] TRUST_NEED = {0, 30, 100, 250};
+    static final String[] TRUST_NAMES = {"Незнакомец", "Знакомый", "Друг деревни", "Почётный житель"};
 
     @Mod.EventHandler
     public void init(FMLInitializationEvent event) {
+        Net.init();
         MinecraftForge.EVENT_BUS.register(this);
+    }
+
+    static int level(int trust) {
+        int level = 0;
+        while (level + 1 < TRUST_NEED.length && trust >= TRUST_NEED[level + 1]) level++;
+        return level;
+    }
+
+    static NBTTagCompound data(EntityPlayer player) {
+        NBTTagCompound root = player.getEntityData();
+        NBTTagCompound persisted = root.getCompoundTag(EntityPlayer.PERSISTED_NBT_TAG);
+        root.setTag(EntityPlayer.PERSISTED_NBT_TAG, persisted);
+        NBTTagCompound mine = persisted.getCompoundTag("villagequests");
+        persisted.setTag("villagequests", mine);
+        return mine;
     }
 
     @SubscribeEvent
     public void onInteract(PlayerInteractEvent.EntityInteract event) {
         EntityPlayer player = event.getEntityPlayer();
         if (!(event.getTarget() instanceof EntityVillager) || !player.isSneaking()
-                || event.getHand() != EnumHand.MAIN_HAND) {
-            return;
-        }
+                || event.getHand() != EnumHand.MAIN_HAND) return;
         EntityVillager villager = (EntityVillager) event.getTarget();
-        if (villager.isChild()) {
-            return;
-        }
-
-        String profession = String.valueOf(villager.getProfessionForge().getRegistryName());
-        String line;
-        String title;
-        Item wanted;
-        ItemStack[] rewards;
-        if (profession.equals("minecraft:farmer")) {
-            line = "farm";
-            title = "пшеница";
-            wanted = Items.WHEAT;
-            rewards = new ItemStack[]{new ItemStack(Items.BREAD, 8), new ItemStack(Items.EMERALD, 8),
-                    new ItemStack(Items.GOLDEN_CARROT, 32), new ItemStack(Items.DIAMOND, 16)};
-        } else if (profession.equals("minecraft:smith")) {
-            line = "smith";
-            title = "железные слитки";
-            wanted = Items.IRON_INGOT;
-            rewards = new ItemStack[]{new ItemStack(Items.EMERALD, 4), new ItemStack(Items.IRON_PICKAXE),
-                    new ItemStack(Items.DIAMOND, 12), new ItemStack(Blocks.DIAMOND_BLOCK, 4)};
-        } else {
-            return;
-        }
-
-        // Квест вместо окна торговли, на обеих сторонах.
+        if (villager.isChild()) return;
+        String profession = profession(villager);
+        if (Quest.ALL.stream().noneMatch(q -> q.profession.equals(profession))) return;
         event.setCanceled(true);
         event.setCancellationResult(EnumActionResult.SUCCESS);
-        if (player.world.isRemote) {
-            return;
-        }
-
-        NBTTagCompound root = player.getEntityData();
-        NBTTagCompound persisted = root.getCompoundTag(EntityPlayer.PERSISTED_NBT_TAG);
-        root.setTag(EntityPlayer.PERSISTED_NBT_TAG, persisted);
-
-        int done = persisted.getInteger("vq_" + line + "_done");
-        int have = persisted.getInteger("vq_" + line + "_have");
-        int tier = Math.min(done, RANKS.length - 1);
-        int need = NEED[tier];
-        ItemStack held = player.getHeldItemMainhand();
-
-        if (held.getItem() != wanted) {
-            say(player, "[" + RANKS[tier] + "] Задание: " + title + " " + have + "/" + need
-                    + ". Возьми их в руку, присядь и нажми на меня.");
-            return;
-        }
-
-        int take = Math.min(held.getCount(), need - have);
-        held.shrink(take);
-        have += take;
-        if (have < need) {
-            say(player, "Принято: " + have + "/" + need + ".");
-        } else {
-            done++;
-            have = 0;
-            ItemHandlerHelper.giveItemToPlayer(player, rewards[tier]);
-            say(player, "Задание выполнено! Вот твоя награда.");
-        }
-        persisted.setInteger("vq_" + line + "_done", done);
-        persisted.setInteger("vq_" + line + "_have", have);
+        if (player instanceof EntityPlayerMP) open((EntityPlayerMP) player, villager);
     }
 
-    private static void say(EntityPlayer player, String text) {
-        player.sendMessage(new TextComponentString(text));
+    private static String profession(EntityVillager villager) {
+        return String.valueOf(villager.getProfessionForge().getRegistryName());
+    }
+
+    private static void open(EntityPlayerMP player, EntityVillager villager) {
+        NBTTagCompound tag = data(player).copy();
+        tag.setInteger("villager", villager.getEntityId());
+        tag.setString("profession", profession(villager));
+        // Сколько нужных предметов уже лежит в инвентаре.
+        for (Quest q : Quest.ALL) {
+            if (q.mob.isEmpty()) tag.setInteger("inv_" + q.id, countItems(player, q.icon));
+        }
+        Net.CHANNEL.sendTo(new Net.Open(tag), player);
+    }
+
+    static void act(EntityPlayerMP player, int villagerId, int index) {
+        Entity entity = player.world.getEntityByID(villagerId);
+        if (!(entity instanceof EntityVillager) || entity.isDead || player.getDistanceSq(entity) > 64) return;
+        EntityVillager villager = (EntityVillager) entity;
+        if (index == -1) {
+            villager.setCustomer(player);
+            player.displayVillagerTradeGui(villager);
+            return;
+        }
+        if (index < 0 || index >= Quest.ALL.size()) return;
+        Quest q = Quest.ALL.get(index);
+        NBTTagCompound d = data(player);
+        int trust = d.getInteger("trust");
+        if (!q.profession.equals(profession(villager)) || level(trust) < q.tier) return;
+
+        if (!d.getBoolean("on_" + q.id)) {
+            d.setBoolean("on_" + q.id, true);
+            d.setInteger("p_" + q.id, 0);
+            sound(player, SoundEvents.ENTITY_EXPERIENCE_ORB_PICKUP);
+        } else {
+            boolean ready = q.mob.isEmpty()
+                    ? countItems(player, q.icon) >= q.count
+                    : d.getInteger("p_" + q.id) >= q.count;
+            if (!ready) return;
+            if (q.mob.isEmpty()) takeItems(player, q.icon, q.count);
+            ItemStack reward = q.reward.copy();
+            // Друзьям деревни платят больше: +10% за уровень доверия.
+            if (reward.getMaxStackSize() > 1) {
+                reward.setCount(Math.min(reward.getMaxStackSize(), reward.getCount() * (10 + level(trust)) / 10));
+            }
+            ItemHandlerHelper.giveItemToPlayer(player, reward);
+            d.setBoolean("on_" + q.id, false);
+            d.setInteger("done_" + q.id, d.getInteger("done_" + q.id) + 1);
+            d.setInteger("trust", trust + 10 * (q.tier + 1));
+            sound(player, SoundEvents.ENTITY_PLAYER_LEVELUP);
+            if (level(trust + 10 * (q.tier + 1)) > level(trust)) {
+                player.sendMessage(new TextComponentString("§6Новый уровень доверия: "
+                        + TRUST_NAMES[level(trust + 10 * (q.tier + 1))] + "!"));
+            }
+        }
+        open(player, villager);
+    }
+
+    @SubscribeEvent
+    public void onDeath(LivingDeathEvent event) {
+        if (!(event.getSource().getTrueSource() instanceof EntityPlayerMP)) return;
+        EntityPlayerMP player = (EntityPlayerMP) event.getSource().getTrueSource();
+        Entity dead = event.getEntity();
+        String mob = dead instanceof EntityZombie ? "zombie"
+                : dead instanceof AbstractSkeleton ? "skeleton"
+                : dead instanceof EntitySpider ? "spider"
+                : dead instanceof EntityCreeper ? "creeper"
+                : dead instanceof EntityEnderman ? "enderman"
+                : dead instanceof EntityWitch ? "witch" : "";
+        if (mob.isEmpty()) return;
+        NBTTagCompound d = data(player);
+        for (Quest q : Quest.ALL) {
+            int have = d.getInteger("p_" + q.id);
+            if (q.mob.equals(mob) && d.getBoolean("on_" + q.id) && have < q.count) {
+                d.setInteger("p_" + q.id, have + 1);
+                player.sendStatusMessage(new TextComponentString(q.title + ": " + (have + 1) + "/" + q.count), true);
+            }
+        }
+    }
+
+    private static int countItems(EntityPlayer player, ItemStack wanted) {
+        int total = 0;
+        for (ItemStack stack : player.inventory.mainInventory) {
+            if (ItemStack.areItemsEqual(stack, wanted)) total += stack.getCount();
+        }
+        return total;
+    }
+
+    private static void takeItems(EntityPlayer player, ItemStack wanted, int amount) {
+        for (ItemStack stack : player.inventory.mainInventory) {
+            if (amount > 0 && ItemStack.areItemsEqual(stack, wanted)) {
+                int take = Math.min(amount, stack.getCount());
+                stack.shrink(take);
+                amount -= take;
+            }
+        }
+        player.inventoryContainer.detectAndSendChanges();
+    }
+
+    private static void sound(EntityPlayer player, net.minecraft.util.SoundEvent sound) {
+        player.world.playSound(null, player.posX, player.posY, player.posZ, sound, SoundCategory.PLAYERS, 0.7F, 1.0F);
     }
 }
