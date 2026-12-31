@@ -33,6 +33,8 @@ public class ClientSetup {
                 m -> new RenderMage<EntityRighteous>(m, "righteous"));
         RenderingRegistry.registerEntityRenderingHandler(EntityDarkMage.class,
                 m -> new RenderMage<EntityDarkMage>(m, "dark"));
+        RenderingRegistry.registerEntityRenderingHandler(EntityBuilder.class,
+                m -> new RenderMage<EntityBuilder>(m, "builder"));
     }
 
     @SuppressWarnings("unchecked")
@@ -112,6 +114,18 @@ public class ClientSetup {
     }
 
     private static BufferedImage paint(String key) {
+        if (key.equals("builder")) {
+            BufferedImage img = paint("righteous");
+            rect(img, 16, 20, 28, 18, 0x8B6438);
+            rect(img, 0, 38, 28, 24, 0x6B4A2B);
+            rect(img, 44, 22, 16, 12, 0x8B6438);
+            rect(img, 40, 38, 24, 8, 0x8B6438);
+            rect(img, 0, 22, 16, 16, 0x4A3520);
+            rect(img, 32, 8, 32, 10, 0);
+            rect(img, 40, 0, 16, 8, 0xE8B923);
+            rect(img, 32, 8, 32, 3, 0xE8B923);
+            return img;
+        }
         if (key.equals("righteous") || key.equals("dark")) {
             boolean dark = key.equals("dark");
             BufferedImage img = new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB);

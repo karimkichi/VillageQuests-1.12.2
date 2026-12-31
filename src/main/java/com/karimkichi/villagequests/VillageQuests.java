@@ -25,7 +25,7 @@ import net.minecraftforge.fml.common.event.FMLInitializationEvent;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import net.minecraftforge.items.ItemHandlerHelper;
 
-@Mod(modid = "villagequests", name = "Village Quests", version = "5.0.0",
+@Mod(modid = "villagequests", name = "Village Quests", version = "6.0.0",
         acceptedMinecraftVersions = "[1.12.2]")
 public class VillageQuests {
 
@@ -40,7 +40,7 @@ public class VillageQuests {
     /** Сообщение при входе: по нему видно, что стоит нужная версия. */
     @SubscribeEvent
     public void login(net.minecraftforge.fml.common.gameevent.PlayerEvent.PlayerLoggedInEvent event) {
-        Religion.say(event.player, "§aVillage Quests 5.0 загружен. Проверка набега: /vqraid");
+        Religion.say(event.player, "§aVillage Quests 6.0 загружен. Проверка набега: /vqraid");
     }
 
     @Mod.EventHandler
@@ -54,6 +54,10 @@ public class VillageQuests {
                 "villagequests.dark_mage", 1, this, 64, 3, true);
         MinecraftForge.EVENT_BUS.register(new Religion());
         MinecraftForge.EVENT_BUS.register(new Life());
+        MinecraftForge.EVENT_BUS.register(new Town());
+        net.minecraftforge.fml.common.registry.EntityRegistry.registerModEntity(
+                new net.minecraft.util.ResourceLocation("villagequests", "builder"), EntityBuilder.class,
+                "villagequests.builder", 2, this, 64, 3, true);
         if (event.getSide().isClient()) ClientSetup.addOutfits();
         MinecraftForge.EVENT_BUS.register(this);
     }

@@ -23,6 +23,23 @@ public class Life {
     /** Запертая дверь -> блок внутри дома. */
     private static final Map<BlockPos, BlockPos> LOCKED = new HashMap<>();
 
+    private static final java.util.Set<EntityVillager> CALMED =
+            java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
+
+    /** Убирает бесцельные прогулки: житель ходит только по распорядку. */
+    private static void calm(EntityVillager v) {
+        if (!CALMED.add(v)) return;
+        java.util.List<net.minecraft.entity.ai.EntityAIBase> remove = new java.util.ArrayList<>();
+        for (net.minecraft.entity.ai.EntityAITasks.EntityAITaskEntry entry : v.tasks.taskEntries) {
+            net.minecraft.entity.ai.EntityAIBase ai = entry.action;
+            if (ai instanceof net.minecraft.entity.ai.EntityAIWander
+                    || ai instanceof net.minecraft.entity.ai.EntityAIVillagerInteract
+                    || ai instanceof net.minecraft.entity.ai.EntityAIPlay
+                    || ai instanceof net.minecraft.entity.ai.EntityAIMoveTowardsRestriction) remove.add(ai);
+        }
+        remove.forEach(v.tasks::removeTask);
+    }
+
     static String title(String kind) {
         switch (kind) {
             case "farmer": return "Фермер";
@@ -72,9 +89,10 @@ public class Life {
             if (!(entity instanceof EntityVillager) || entity.isDead) continue;
             EntityVillager v = (EntityVillager) entity;
             String kind = kind(v, world.getClosestPlayerToEntity(v, 48));
+            calm(v);
             if (v.isTrading()) continue;
             if (night) goHome(world, v);
-            else if (time >= 500 && time < 11500 && !v.isChild()) goWork(world, v, kind);
+            else if (!v.isChild()) goWork(world, v, kind);
         }
     }
 
@@ -111,16 +129,23 @@ public class Life {
 
     private void goWork(World world, EntityVillager v, String kind) {
         NBTTagCompound data = v.getEntityData();
+        // Рабочее место ищется один раз; если его сломали, ищется заново.
+        if (data.hasKey("vq_work") && data.getBoolean("vq_station")
+                && !isWorkBlock(world.getBlockState(BlockPos.fromLong(data.getLong("vq_work"))).getBlock(), kind)) {
+            data.removeTag("vq_work");
+        }
         if (!data.hasKey("vq_work")) {
             BlockPos from = new BlockPos(v), best = null;
-            for (BlockPos p : BlockPos.getAllInBox(from.add(-16, -3, -16), from.add(16, 3, 16))) {
+            for (BlockPos p : BlockPos.getAllInBox(from.add(-20, -3, -20), from.add(20, 3, 20))) {
                 if (world.isBlockLoaded(p) && isWorkBlock(world.getBlockState(p).getBlock(), kind)
                         && (best == null || p.distanceSq(from) < best.distanceSq(from))) best = p;
             }
-            if (best == null) return;
-            data.setLong("vq_work", best.toLong());
+            data.setBoolean("vq_station", best != null);
+            // Нет подходящего места: ждёт игрока там, где стоит.
+            data.setLong("vq_work", (best != null ? best : from).toLong());
         }
         BlockPos work = BlockPos.fromLong(data.getLong("vq_work"));
+        v.setHomePosAndDistance(work, 3);
         if (v.getDistanceSqToCenter(work) > 6) {
             v.getNavigator().tryMoveToXYZ(work.getX() + 0.5, work.getY() + 1, work.getZ() + 0.5, 0.55);
         } else {
