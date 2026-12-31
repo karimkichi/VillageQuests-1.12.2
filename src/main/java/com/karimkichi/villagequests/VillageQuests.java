@@ -25,7 +25,7 @@ import net.minecraftforge.fml.common.event.FMLInitializationEvent;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import net.minecraftforge.items.ItemHandlerHelper;
 
-@Mod(modid = "villagequests", name = "Village Quests", version = "3.0.0",
+@Mod(modid = "villagequests", name = "Village Quests", version = "4.0.0",
         acceptedMinecraftVersions = "[1.12.2]")
 public class VillageQuests {
 
@@ -38,7 +38,12 @@ public class VillageQuests {
         net.minecraftforge.fml.common.registry.EntityRegistry.registerModEntity(
                 new net.minecraft.util.ResourceLocation("villagequests", "righteous"), EntityRighteous.class,
                 "villagequests.righteous", 0, this, 64, 3, true);
+        net.minecraftforge.fml.common.registry.EntityRegistry.registerModEntity(
+                new net.minecraft.util.ResourceLocation("villagequests", "dark_mage"), EntityDarkMage.class,
+                "villagequests.dark_mage", 1, this, 64, 3, true);
         MinecraftForge.EVENT_BUS.register(new Religion());
+        MinecraftForge.EVENT_BUS.register(new Life());
+        if (event.getSide().isClient()) ClientSetup.addOutfits();
         MinecraftForge.EVENT_BUS.register(this);
     }
 
@@ -64,7 +69,7 @@ public class VillageQuests {
                 || event.getHand() != EnumHand.MAIN_HAND) return;
         EntityVillager villager = (EntityVillager) event.getTarget();
         if (villager.isChild()) return;
-        String profession = profession(villager);
+        String profession = "minecraft:" + Life.kind(villager, player);
         if (Quest.ALL.stream().noneMatch(q -> q.profession.equals(profession))) return;
         event.setCanceled(true);
         event.setCancellationResult(EnumActionResult.SUCCESS);
@@ -83,7 +88,7 @@ public class VillageQuests {
     }
 
     private static String profession(EntityVillager villager) {
-        return String.valueOf(villager.getProfessionForge().getRegistryName());
+        return "minecraft:" + Life.kind(villager, null);
     }
 
     private static void open(EntityPlayerMP player, EntityVillager villager) {
@@ -119,7 +124,7 @@ public class VillageQuests {
         Quest q = Quest.ALL.get(index);
         NBTTagCompound d = data(player);
         int trust = d.getInteger("trust");
-        if (!q.profession.equals(profession(villager)) || level(trust) < q.tier) return;
+        if (!q.profession.equals(profession(villager)) || level(trust) < q.tier || q.locked(d)) return;
 
         if (!d.getBoolean("on_" + q.id)) {
             d.setBoolean("on_" + q.id, true);

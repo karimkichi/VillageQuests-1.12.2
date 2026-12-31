@@ -60,7 +60,7 @@ public class QuestScreen extends GuiScreen {
     private void refresh() {
         Quest q = current();
         GuiButton action = buttonList.get(quests.size());
-        boolean locked = VillageQuests.level(data.getInteger("trust")) < q.tier;
+        boolean locked = VillageQuests.level(data.getInteger("trust")) < q.tier || q.locked(data);
         boolean active = data.getBoolean("on_" + q.id);
         action.displayString = locked ? "Закрыто" : active ? "Сдать задание" : "Взять задание";
         action.enabled = !locked && (!active || ready(q));
@@ -126,6 +126,7 @@ public class QuestScreen extends GuiScreen {
         bar(tx, y + 140, 166, have, q.count, 0xFFE09B2D);
         fontRenderer.drawString("Прогресс: " + Math.min(have, q.count) + "/" + q.count, tx, y + 152, 0x3A2614);
         String status = level < q.tier ? "Нужно доверие: " + VillageQuests.TRUST_NAMES[q.tier]
+                : q.locked(data) ? "Сначала: " + q.previous.title
                 : "Выполнено раз: " + data.getInteger("done_" + q.id);
         fontRenderer.drawString(status, tx, y + 164, 0x6B4A2B);
 

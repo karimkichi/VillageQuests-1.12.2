@@ -1,33 +1,22 @@
 package com.karimkichi.villagequests;
 
-import java.util.ArrayList;
-import java.util.List;
 import net.minecraft.block.Block;
 import net.minecraft.block.material.Material;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.entity.Entity;
-import net.minecraft.entity.EntityLiving;
-import net.minecraft.entity.monster.EntitySkeleton;
-import net.minecraft.entity.monster.EntitySpider;
-import net.minecraft.entity.monster.EntityWitch;
-import net.minecraft.entity.monster.EntityZombie;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.init.Blocks;
-import net.minecraft.init.Items;
-import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.text.TextComponentString;
 import net.minecraft.village.Village;
-import net.minecraft.world.EnumDifficulty;
 import net.minecraft.world.World;
 import net.minecraft.world.storage.WorldSavedData;
 import net.minecraftforge.event.terraingen.PopulateChunkEvent;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import net.minecraftforge.fml.common.gameevent.TickEvent;
-import net.minecraftforge.items.ItemHandlerHelper;
 
 /** Часовни, клятва, закатные набеги и подсыпка провалов в деревнях. */
 public class Religion {
@@ -86,73 +75,8 @@ public class Religion {
         }
         long time = world.getWorldTime() % 24000, day = world.getWorldTime() / 24000 + 1;
         for (int i = 0; i < chapels.list.tagCount(); i++) {
-            raid(world, chapels, chapels.list.getCompoundTagAt(i), day, time);
+            Raid.tick(world, chapels, chapels.list.getCompoundTagAt(i), day, time);
         }
-    }
-
-    private void raid(World world, Chapels chapels, NBTTagCompound c, long day, long time) {
-        BlockPos pos = BlockPos.fromLong(c.getLong("pos"));
-        List<EntityPlayer> defenders = new ArrayList<>();
-        for (EntityPlayer p : world.playerEntities) {
-            if (p.getDistanceSq(pos) < 96 * 96 && VillageQuests.data(p).getBoolean("sworn")) defenders.add(p);
-        }
-        if (defenders.isEmpty() || world.getDifficulty() == EnumDifficulty.PEACEFUL) return;
-
-        if (time >= 11500 && time < 13000 && c.getLong("warned") != day) {
-            c.setLong("warned", day);
-            chapels.markDirty();
-            for (EntityPlayer p : defenders) say(p, "§eПраведник: солнце садится. Готовься защищать деревню!");
-        }
-        if (time >= 13000 && time < 18000 && c.getLong("raided") != day) {
-            int spawned = spawnWave(world, pos, c.getInteger("count"));
-            if (spawned == 0) return;
-            c.setLong("raided", day);
-            c.setBoolean("active", true);
-            chapels.markDirty();
-            for (EntityPlayer p : defenders) say(p, "§cНабег на деревню! Врагов: " + spawned);
-            return;
-        }
-        if (!c.getBoolean("active")) return;
-        boolean alive = world.loadedEntityList.stream().anyMatch(
-                e -> !e.isDead && e.getEntityData().getLong("vq_raid") == c.getLong("pos"));
-        boolean dawn = time >= 23000 || time < 11500;
-        if (alive && !dawn) return;
-        c.setBoolean("active", false);
-        chapels.markDirty();
-        if (alive) {
-            for (EntityPlayer p : defenders) say(p, "§7Настал рассвет, набег отбить не удалось.");
-            return;
-        }
-        c.setInteger("count", c.getInteger("count") + 1);
-        for (EntityPlayer p : defenders) {
-            NBTTagCompound d = VillageQuests.data(p);
-            d.setInteger("trust", d.getInteger("trust") + 20);
-            d.setInteger("raids", d.getInteger("raids") + 1);
-            ItemHandlerHelper.giveItemToPlayer(p, new ItemStack(Items.EMERALD, 8));
-            say(p, "§aДеревня спасена! +20 доверия и 8 изумрудов.");
-        }
-    }
-
-    private int spawnWave(World world, BlockPos center, int wins) {
-        int wanted = 6 + 2 * Math.min(wins, 7), spawned = 0;
-        for (int attempt = 0; attempt < wanted * 4 && spawned < wanted; attempt++) {
-            double angle = world.rand.nextDouble() * Math.PI * 2;
-            int radius = 28 + world.rand.nextInt(14);
-            BlockPos column = center.add((int) (Math.cos(angle) * radius), 0, (int) (Math.sin(angle) * radius));
-            if (!world.isBlockLoaded(column)) continue;
-            BlockPos at = world.getTopSolidOrLiquidBlock(column);
-            if (world.getBlockState(at.down()).getMaterial().isLiquid()) continue;
-            int kind = world.rand.nextInt(wins >= 3 ? 10 : 9);
-            EntityLiving mob = kind < 5 ? new EntityZombie(world) : kind < 7 ? new EntitySkeleton(world)
-                    : kind < 9 ? new EntitySpider(world) : new EntityWitch(world);
-            mob.setPosition(at.getX() + 0.5, at.getY(), at.getZ() + 0.5);
-            mob.onInitialSpawn(world.getDifficultyForLocation(at), null);
-            mob.getEntityData().setLong("vq_raid", center.toLong());
-            mob.enablePersistence();
-            world.spawnEntity(mob);
-            spawned++;
-        }
-        return spawned;
     }
 
     /** Ищет самое ровное свободное место рядом с деревней и ставит часовню 7x9. */
@@ -210,7 +134,7 @@ public class Religion {
         world.setBlockState(best.add(4, 5, 1), Blocks.QUARTZ_BLOCK.getDefaultState(), 2);
         world.setBlockState(best.add(1, 0, 7), Blocks.GLOWSTONE.getDefaultState(), 2);
         world.setBlockState(best.add(5, 0, 7), Blocks.GLOWSTONE.getDefaultState(), 2);
-        world.setBlockState(best.add(3, 0, 7), Blocks.QUARTZ_BLOCK.getDefaultState(), 2);
+        world.setBlockState(best.add(3, 0, 7), Blocks.GLOWSTONE.getDefaultState(), 2);
 
         Entity righteous = new EntityRighteous(world);
         righteous.setPosition(best.getX() + 3.5, best.getY(), best.getZ() + 6.5);

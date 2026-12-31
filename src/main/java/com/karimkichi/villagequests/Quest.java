@@ -15,6 +15,13 @@ public class Quest {
     public final ItemStack icon, reward;
     public final int count, tier;
 
+    /** Предыдущее задание цепочки (того же жителя). */
+    Quest previous;
+
+    boolean locked(net.minecraft.nbt.NBTTagCompound data) {
+        return previous != null && data.getInteger("done_" + previous.id) == 0;
+    }
+
     private Quest(String id, String profession, int tier, String title, String text,
                   ItemStack icon, int count, String mob, ItemStack reward) {
         this.id = id;
@@ -78,5 +85,35 @@ public class Quest {
         give("b4", b, 2, "Пир старосты", "Жареное мясо на весь двор.", Items.COOKED_BEEF, 64, Items.GOLDEN_APPLE, 8);
         give("b5", b, 3, "Королевский банкет", "О нём будут слагать песни.", Items.COOKED_PORKCHOP, 256, Items.DIAMOND, 24);
         hunt("b6", b, 1, "Охрана стада", "Спаси скот от зомби.", Items.LEAD, "zombie", 20, Items.NAME_TAG, 2);
+
+        String r = "fisherman", sh = "shepherd", a = "fletcher", c = "cartographer", k = "leather", n = "nitwit";
+        give("r1", r, 0, "Утренний улов", "Сети порвались, а люди голодны.", Items.FISH, 8, Items.EMERALD, 4);
+        give("r2", r, 0, "Нити для сетей", "Починим сети.", Items.STRING, 16, Items.COOKED_FISH, 16);
+        give("r3", r, 1, "Большая рыбалка", "Теперь наловим на всю деревню.", Items.FISH, 32, Items.FISHING_ROD, 1);
+        give("r4", r, 2, "Уха для стражи", "Стража мёрзнет в дозоре.", Items.COOKED_FISH, 48, Items.DIAMOND, 6);
+        give("sh1", sh, 0, "Белое руно", "Нужна шерсть для одеял.", block(Blocks.WOOL), 16, Items.EMERALD, 5);
+        give("sh2", sh, 0, "Корм для отары", "Овцы исхудали.", Items.WHEAT, 32, Items.COOKED_MUTTON, 16);
+        hunt("sh3", sh, 1, "Защитник отары", "Пауки пугают овец.", Items.SHEARS, "spider", 12, Items.SHEARS, 1);
+        give("sh4", sh, 2, "Знамя деревни", "Соткём новое знамя.", block(Blocks.WOOL), 64, Items.DIAMOND, 8);
+        give("a1", a, 0, "Палки для стрел", "Колчаны пусты.", Items.STICK, 32, Items.ARROW, 16);
+        give("a2", a, 0, "Кремнёвые наконечники", "Стрелам нужны жала.", Items.FLINT, 16, Items.ARROW, 32);
+        give("a3", a, 1, "Оперение", "Без перьев стрела летит криво.", Items.FEATHER, 32, Items.BOW, 1);
+        hunt("a4", a, 2, "Дуэль стрелков", "Покажи скелетам, кто меткий.", Items.BOW, "skeleton", 30, Items.SPECTRAL_ARROW, 64);
+        give("c1", c, 0, "Бумага для карт", "Карты деревни устарели.", Items.PAPER, 16, Items.EMERALD, 4);
+        give("c2", c, 0, "Стрелка компаса", "Нужен новый компас.", Items.COMPASS, 1, Items.MAP, 3);
+        give("c3", c, 1, "Дальние земли", "Расскажи о жемчуге странников.", Items.ENDER_PEARL, 4, Items.EMERALD, 16);
+        give("c4", c, 2, "Звёздная карта", "Светокамень для чернил.", Items.GLOWSTONE_DUST, 48, Items.ENDER_EYE, 6);
+        give("k1", k, 0, "Сырые шкуры", "Мастерская простаивает.", Items.LEATHER, 12, Items.EMERALD, 5);
+        give("k2", k, 0, "Дубовая кора", "Для дубления нужно дерево.", block(Blocks.LOG), 32, Items.LEATHER_BOOTS, 1);
+        give("k3", k, 1, "Куртки дозорным", "Дозору нужна защита.", Items.LEATHER, 48, Items.SADDLE, 1);
+        give("k4", k, 2, "Книжные переплёты", "Для библиотеки.", Items.BOOK, 24, Items.DIAMOND, 8);
+        give("n1", n, 0, "Цветочек", "Мне просто нравятся цветы.", block(Blocks.RED_FLOWER), 8, Items.COOKIE, 16);
+        give("n2", n, 0, "Сладости", "Хочу тортик!", Items.CAKE, 1, Items.EMERALD, 8);
+        give("n3", n, 1, "Блестяшки", "Ой, золотое!", Items.GOLD_NUGGET, 32, Items.NAME_TAG, 1);
+        hunt("n4", n, 2, "Страшный зелёный", "Он шипит под окном!", Items.GUNPOWDER, "creeper", 10, Items.DIAMOND, 5);
+
+        // Задания каждого жителя идут цепочкой.
+        java.util.Map<String, Quest> last = new java.util.HashMap<>();
+        for (Quest q : ALL) q.previous = last.put(q.profession, q);
     }
 }
