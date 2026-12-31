@@ -54,6 +54,9 @@ public class Religion {
     static void open(EntityPlayerMP player, EntityRighteous righteous) {
         NBTTagCompound tag = VillageQuests.data(player).copy();
         tag.setInteger("righteous", righteous.getEntityId());
+        NBTTagCompound c = Chapels.get(player.world).near(new BlockPos(righteous), 24);
+        tag.setBoolean("raid", c != null && c.getBoolean("active"));
+        tag.setBoolean("called", c != null && c.getBoolean("called"));
         Net.CHANNEL.sendTo(new Net.Open(tag), player);
     }
 

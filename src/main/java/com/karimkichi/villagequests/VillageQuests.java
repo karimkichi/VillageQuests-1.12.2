@@ -25,12 +25,23 @@ import net.minecraftforge.fml.common.event.FMLInitializationEvent;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import net.minecraftforge.items.ItemHandlerHelper;
 
-@Mod(modid = "villagequests", name = "Village Quests", version = "4.0.0",
+@Mod(modid = "villagequests", name = "Village Quests", version = "5.0.0",
         acceptedMinecraftVersions = "[1.12.2]")
 public class VillageQuests {
 
     static final int[] TRUST_NEED = {0, 30, 100, 250};
     static final String[] TRUST_NAMES = {"Незнакомец", "Знакомый", "Друг деревни", "Почётный житель"};
+
+    @Mod.EventHandler
+    public void serverStart(net.minecraftforge.fml.common.event.FMLServerStartingEvent event) {
+        event.registerServerCommand(new RaidCommand());
+    }
+
+    /** Сообщение при входе: по нему видно, что стоит нужная версия. */
+    @SubscribeEvent
+    public void login(net.minecraftforge.fml.common.gameevent.PlayerEvent.PlayerLoggedInEvent event) {
+        Religion.say(event.player, "§aVillage Quests 5.0 загружен. Проверка набега: /vqraid");
+    }
 
     @Mod.EventHandler
     public void init(FMLInitializationEvent event) {
@@ -104,6 +115,18 @@ public class VillageQuests {
 
     static void act(EntityPlayerMP player, int villagerId, int index) {
         Entity entity = player.world.getEntityByID(villagerId);
+        if (index == -3) {
+            if (entity instanceof EntityRighteous && player.getDistanceSq(entity) <= 64
+                    && data(player).getBoolean("sworn")) {
+                Religion.Chapels chapels = Religion.Chapels.get(player.world);
+                NBTTagCompound c = chapels.near(new net.minecraft.util.math.BlockPos(entity), 24);
+                if (c != null) {
+                    Raid.help(player.world, c, player);
+                    chapels.markDirty();
+                }
+            }
+            return;
+        }
         if (index == -2) {
             if (entity instanceof EntityRighteous && player.getDistanceSq(entity) <= 64) {
                 data(player).setBoolean("sworn", true);

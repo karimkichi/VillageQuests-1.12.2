@@ -7,6 +7,16 @@ import net.minecraft.nbt.NBTTagCompound;
 public class RighteousScreen extends GuiScreen {
     private final NBTTagCompound data;
 
+    private static final String[] ALARM = {
+            "Зло близко. Я чувствую его дыхание у самых ворот.",
+            "Тёмный маг здесь! Колокола молчат, но земля дрожит.",
+            "Ночь пришла не одна, сын мой. Орда уже в деревне.",
+            "Жители заперли двери. Теперь всё зависит от нас."};
+    private static final String[] PLEA = {
+            "Без вас я не справлюсь", "Благословите меня, отец", "Мне нужна ваша сила", "Помогите защитить деревню"};
+    private final String alarm = ALARM[new java.util.Random().nextInt(ALARM.length)];
+    private final String plea = PLEA[new java.util.Random().nextInt(PLEA.length)];
+
     RighteousScreen(NBTTagCompound data) {
         this.data = data;
     }
@@ -15,6 +25,9 @@ public class RighteousScreen extends GuiScreen {
     public void initGui() {
         buttonList.clear();
         String label = data.getBoolean("sworn") ? "Да хранит тебя свет" : "Принести клятву верности";
+        if (data.getBoolean("sworn") && data.getBoolean("raid")) {
+            label = data.getBoolean("called") ? "Я буду держаться" : plea;
+        }
         addButton(new GuiButton(0, width / 2 - 90, height / 2 + 60, 180, 20, label));
     }
 
@@ -22,6 +35,9 @@ public class RighteousScreen extends GuiScreen {
     protected void actionPerformed(GuiButton button) {
         if (!data.getBoolean("sworn")) {
             Net.CHANNEL.sendToServer(new Net.Action(data.getInteger("righteous"), -2));
+        }
+        if (data.getBoolean("sworn") && data.getBoolean("raid") && !data.getBoolean("called")) {
+            Net.CHANNEL.sendToServer(new Net.Action(data.getInteger("righteous"), -3));
         }
         mc.displayGuiScreen(null);
     }
@@ -40,6 +56,7 @@ public class RighteousScreen extends GuiScreen {
                 : "Странник, эта деревня в беде. С каждым заходом солнца на неё нападают злые твари. "
                 + "Жители не доверяют чужакам и не дадут тебе поручений, пока ты не поклянёшься защищать деревню.\n\n"
                 + "Клянёшься ли ты в верности этим людям?";
+        if (data.getBoolean("sworn") && data.getBoolean("raid")) text = alarm;
         fontRenderer.drawSplitString(text, x + 14, y + 36, 252, 0x3A2614);
         super.drawScreen(mouseX, mouseY, partialTicks);
     }

@@ -7,6 +7,7 @@ import java.util.Map;
 import net.minecraft.enchantment.EnchantmentData;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLiving;
+import net.minecraft.entity.SharedMonsterAttributes;
 import net.minecraft.entity.monster.EntityIronGolem;
 import net.minecraft.entity.monster.EntitySkeleton;
 import net.minecraft.entity.monster.EntitySpider;
@@ -50,9 +51,10 @@ public class Raid {
         sanctuary(world, c, pos);
         List<EntityPlayer> defenders = new ArrayList<>();
         for (EntityPlayer p : world.playerEntities) {
-            if (p.getDistanceSq(pos) < 96 * 96 && !p.isSpectator()
+            if (p.getDistanceSq(pos) < 128 * 128 && !p.isSpectator()
                     && VillageQuests.data(p).getBoolean("sworn")) defenders.add(p);
         }
+        if (!c.getBoolean("active")) sendHome(world, pos);
         boolean peaceful = world.getDifficulty() == EnumDifficulty.PEACEFUL;
         if (defenders.isEmpty() || peaceful) {
             hideBar(key);
@@ -62,7 +64,9 @@ public class Raid {
             c.setLong("warned", day);
             for (EntityPlayer p : defenders) Religion.say(p, "§eПраведник: солнце садится. Тёмный маг собирает орду!");
         }
-        if (time >= 13000 && time < 18000 && c.getLong("raided") != day) {
+        // Каждое светлое время суток снова разрешает набег (важно после /time set).
+        if (time < 12500) c.setBoolean("done", false);
+        if (time >= 13000 && time < 22000 && !c.getBoolean("done") && !c.getBoolean("active")) {
             start(world, c, pos, defenders, day);
         } else if (c.getBoolean("active")) {
             fight(world, c, pos, defenders, time);
@@ -73,11 +77,13 @@ public class Raid {
     private static void start(World world, NBTTagCompound c, BlockPos pos, List<EntityPlayer> defenders, long day) {
         int wins = c.getInteger("count"), wanted = 6 + 2 * Math.min(wins, 7), spawned = 0;
         double base = world.rand.nextDouble() * Math.PI * 2;
+        EntityPlayer first = defenders.get(0);
         BlockPos magePos = null;
-        for (int attempt = 0; attempt < wanted * 6 && spawned < wanted; attempt++) {
-            double angle = base + (world.rand.nextDouble() - 0.5) * 1.6;
-            int radius = 26 + world.rand.nextInt(12);
-            BlockPos column = pos.add((int) (Math.cos(angle) * radius), 0, (int) (Math.sin(angle) * radius));
+        for (int attempt = 0; attempt < wanted * 12 && spawned < wanted; attempt++) {
+            // Сначала с одной стороны, а если там вода или обрыв, то с любой.
+            double angle = base + (world.rand.nextDouble() - 0.5) * (attempt < wanted * 4 ? 1.2 : 6.3);
+            int radius = 18 + world.rand.nextInt(9);
+            BlockPos column = new BlockPos(first).add((int) (Math.cos(angle) * radius), 0, (int) (Math.sin(angle) * radius));
             if (!world.isBlockLoaded(column)) continue;
             BlockPos at = world.getTopSolidOrLiquidBlock(column);
             if (world.getBlockState(at.down()).getMaterial().isLiquid()) continue;
@@ -89,24 +95,31 @@ public class Raid {
             mob.onInitialSpawn(world.getDifficultyForLocation(at), null);
             mob.getEntityData().setLong("vq_raid", pos.toLong());
             mob.enablePersistence();
+            // Подсветка, чтобы орду было видно в темноте и за домами.
+            mob.addPotionEffect(new PotionEffect(MobEffects.GLOWING, 12000, 0));
             world.spawnEntity(mob);
             particles(world, mob, EnumParticleTypes.SPELL_WITCH, 20);
             spawned++;
         }
         if (spawned == 0) return;
-        c.setLong("raided", day);
+        c.setBoolean("done", true);
+        c.setBoolean("called", false);
+        c.setInteger("golems", 0);
         c.setBoolean("active", true);
-        c.setBoolean("golem", false);
         c.setInteger("total", spawned);
         EntityDarkMage mage = new EntityDarkMage(world);
         mage.setPosition(magePos.getX() + 0.5, magePos.getY(), magePos.getZ() + 0.5);
         mage.getEntityData().setLong("vq_owner", pos.toLong());
+        mage.getEntityAttribute(SharedMonsterAttributes.MOVEMENT_SPEED).setBaseValue(0.3);
         world.spawnEntity(mage);
+        particles(world, mage, EnumParticleTypes.SMOKE_LARGE, 60);
+        world.playSound(null, first.posX, first.posY, first.posZ, SoundEvents.ENTITY_WITHER_SPAWN,
+                SoundCategory.HOSTILE, 0.4F, 1.0F);
         mage.cast();
         for (EntityPlayer p : defenders) {
             Religion.say(p, "§5Тёмный маг: эта деревня станет моей, " + p.getName() + "!");
+            Religion.say(p, "§eНабег начался! Праведник в святилище может помочь.");
         }
-        bless(world, pos, defenders, wins);
     }
 
     private static void fight(World world, NBTTagCompound c, BlockPos pos, List<EntityPlayer> defenders, long time) {
@@ -125,28 +138,29 @@ public class Raid {
             if (!defenders.contains(p)) bar.removePlayer(p);
         }
 
-        if (world.getTotalWorldTime() % 400 == 0) bless(world, pos, defenders, c.getInteger("count"));
+        lead(world, key, defenders);
+        if (c.getBoolean("called") && world.getTotalWorldTime() % 200 == 0) {
+            bless(world, pos, defenders, c.getInteger("count"));
+        }
         for (EntityPlayer p : defenders) {
-            if (!c.getBoolean("golem") && (p.getHealth() <= 8 || p.getFoodStats().getFoodLevel() <= 6)) {
-                c.setBoolean("golem", true);
-                EntityIronGolem golem = new EntityIronGolem(world);
-                BlockPos at = world.getTopSolidOrLiquidBlock(new BlockPos(p).add(2, 0, 2));
-                golem.setPosition(at.getX() + 0.5, at.getY(), at.getZ() + 0.5);
-                golem.setPlayerCreated(true);
-                golem.getEntityData().setLong("vq_owner", key);
-                world.spawnEntity(golem);
-                particles(world, golem, EnumParticleTypes.END_ROD, 60);
-                Religion.say(p, "§6Праведник: ты слабеешь! Страж клятвы, явись!");
+            if (c.getInteger("golems") == 0 && p.getHealth() <= 6 && p.isEntityAlive()) {
+                int number = 1 + world.rand.nextInt(2);
+                c.setInteger("golems", number);
+                for (int i = 0; i < number; i++) dropGolem(world, p, key, i);
+                Religion.say(p, "§6Праведник: " + pick(world, GOLEM_LINES));
             }
         }
 
-        boolean dawn = time >= 23000 || time < 11500;
+        boolean dawn = time >= 23000 || time < 12500;
         if (alive > 0 && !dawn) return;
         c.setBoolean("active", false);
         hideBar(key);
         for (Entity e : new ArrayList<>(world.loadedEntityList)) {
             if (e.getEntityData().getLong("vq_owner") != key) continue;
-            particles(world, e, EnumParticleTypes.CLOUD, 40);
+            particles(world, e, EnumParticleTypes.SMOKE_LARGE, 80);
+            particles(world, e, EnumParticleTypes.CLOUD, 30);
+            world.playSound(null, e.posX, e.posY, e.posZ, SoundEvents.BLOCK_FIRE_EXTINGUISH,
+                    SoundCategory.NEUTRAL, 1.0F, 0.8F);
             e.setDead();
         }
         if (alive > 0) {
@@ -170,6 +184,83 @@ public class Raid {
             world.playSound(null, p.posX, p.posY, p.posZ, SoundEvents.UI_TOAST_CHALLENGE_COMPLETE,
                     SoundCategory.PLAYERS, 1.0F, 1.0F);
         }
+    }
+
+    private static final String[] GOLEM_LINES = {
+            "Небеса, пошлите стражей! Держись, дитя!", "Железо и свет, явитесь на защиту!",
+            "Ты ранен, но не один. Стражи, ко мне!", "Да падут с небес хранители клятвы!"};
+    private static final String[] HELP_LINES = {
+            "Начнём, сын мой.", "Встань крепко. Свет с тобой.", "Я услышал тебя. Сражайся без страха!",
+            "Твоя клятва не напрасна. Прими мою силу.", "Пусть тьма увидит, что мы вместе."};
+
+    private static String pick(World world, String[] lines) {
+        return lines[world.rand.nextInt(lines.length)];
+    }
+
+    /** Игрок нажал кнопку помощи: Праведник поднимается на крышу и колдует. */
+    static void help(World world, NBTTagCompound c, EntityPlayerMP player) {
+        BlockPos pos = BlockPos.fromLong(c.getLong("pos"));
+        if (!c.getBoolean("active") || c.getBoolean("called")) return;
+        c.setBoolean("called", true);
+        for (EntityRighteous r : world.getEntitiesWithinAABB(EntityRighteous.class,
+                new AxisAlignedBB(pos).grow(12))) {
+            particles(world, r, EnumParticleTypes.PORTAL, 60);
+            r.setPositionAndUpdate(pos.getX() + 0.5, pos.getY() + 5, pos.getZ() + 0.5);
+            particles(world, r, EnumParticleTypes.END_ROD, 60);
+        }
+        Religion.say(player, "§6Праведник: " + pick(world, HELP_LINES));
+        List<EntityPlayer> one = new ArrayList<>();
+        one.add(player);
+        bless(world, pos, one, c.getInteger("count"));
+    }
+
+    private static void sendHome(World world, BlockPos pos) {
+        for (EntityRighteous r : world.getEntitiesWithinAABB(EntityRighteous.class,
+                new AxisAlignedBB(pos).grow(12))) {
+            if (r.posY > pos.getY() + 3) r.setPositionAndUpdate(pos.getX() + 0.5, pos.getY(), pos.getZ() + 2.5);
+        }
+    }
+
+    /** Орда идёт на защитников, а маг держится позади неё. */
+    private static void lead(World world, long key, List<EntityPlayer> defenders) {
+        double x = 0, z = 0;
+        int count = 0;
+        EntityLiving mage = null;
+        for (Entity e : world.loadedEntityList) {
+            if (e instanceof EntityDarkMage && e.getEntityData().getLong("vq_owner") == key) {
+                mage = (EntityDarkMage) e;
+            }
+            if (e.isDead || !(e instanceof EntityLiving) || e.getEntityData().getLong("vq_raid") != key) continue;
+            EntityLiving mob = (EntityLiving) e;
+            EntityPlayer target = defenders.get(0);
+            for (EntityPlayer p : defenders) {
+                if (mob.getDistanceSq(p) < mob.getDistanceSq(target)) target = p;
+            }
+            if (!target.isCreative()) mob.setAttackTarget(target);
+            if (mob.getDistanceSq(target) > 9) mob.getNavigator().tryMoveToEntityLiving(target, 1.0);
+            x += mob.posX;
+            z += mob.posZ;
+            count++;
+        }
+        if (mage == null || count == 0) return;
+        double cx = x / count, cz = z / count;
+        if (mage.getDistanceSq(cx, mage.posY, cz) > 100) mage.getNavigator().tryMoveToXYZ(cx, mage.posY, cz, 0.8);
+        if (world.rand.nextInt(6) == 0) {
+            ((Mage) mage).cast();
+            particles(world, mage, EnumParticleTypes.SPELL_WITCH, 30);
+        }
+    }
+
+    private static void dropGolem(World world, EntityPlayer p, long key, int i) {
+        EntityIronGolem golem = new EntityIronGolem(world);
+        BlockPos ground = world.getTopSolidOrLiquidBlock(new BlockPos(p).add(i == 0 ? 2 : -2, 0, 2));
+        golem.setPosition(ground.getX() + 0.5, Math.max(ground.getY(), p.posY) + 18, ground.getZ() + 0.5);
+        golem.setPlayerCreated(true);
+        golem.getEntityData().setLong("vq_owner", key);
+        // Полное сопротивление на время падения.
+        golem.addPotionEffect(new PotionEffect(MobEffects.RESISTANCE, 200, 4));
+        world.spawnEntity(golem);
+        particles(world, golem, EnumParticleTypes.END_ROD, 80);
     }
 
     private static ItemStack reward(int wins) {
